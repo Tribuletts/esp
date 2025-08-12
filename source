@@ -1,0 +1,301 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+-- Remove GUI antiga se existir
+pcall(function() LocalPlayer.PlayerGui:FindFirstChild("ESP_Toggle_GUI"):Destroy() end)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "ESP_Toggle_GUI"
+gui.ResetOnSpawn = false
+gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local espButton = Instance.new("TextButton")
+espButton.Name = "ESPButton"
+espButton.Size = UDim2.new(0, 52, 0, 52)
+espButton.Position = UDim2.new(0, 24, 0, 24)
+espButton.BackgroundColor3 = Color3.new(0, 0, 0)
+espButton.BackgroundTransparency = 0
+espButton.Text = "🇬🇧"
+espButton.TextScaled = false
+espButton.TextSize = 26
+espButton.TextColor3 = Color3.new(1, 1, 1)
+espButton.Font = Enum.Font.SourceSansBold
+espButton.BorderSizePixel = 0
+espButton.Parent = gui
+
+local espButtonCorner = Instance.new("UICorner")
+espButtonCorner.CornerRadius = UDim.new(0, 10)
+espButtonCorner.Parent = espButton
+
+-- Sistema de arrastar o botão pela tela
+local dragging = false
+local dragInput
+local dragStart
+local startPos
+
+espButton.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPos = espButton.Position
+
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+espButton.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement then
+        dragInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and input == dragInput then
+        local delta = input.Position - dragStart
+        espButton.Position = UDim2.new(
+            0,
+            math.clamp(startPos.X.Offset + delta.X, 0, workspace.CurrentCamera.ViewportSize.X - espButton.AbsoluteSize.X),
+            0,
+            math.clamp(startPos.Y.Offset + delta.Y, 0, workspace.CurrentCamera.ViewportSize.Y - espButton.AbsoluteSize.Y)
+        )
+    end
+end)
+
+-- === ESP FUNCIONALIDADES ===
+local ESP_ENABLED = false
+local ESP_COLOR = Color3.new(1, 0, 0) -- Vermelho
+local ESPS = {}
+local OriginalColors = {}
+
+local function setCharacterRed(char)
+    if not char:FindFirstChild("ESP_Highlight") then
+        local suc, _ = pcall(function()
+            local h = Instance.new("Highlight")
+            h.Name = "ESP_Highlight"
+            h.Adornee = char
+            h.FillColor = ESP_COLOR
+            h.FillTransparency = 0.6
+            h.OutlineColor = ESP_COLOR
+            h.OutlineTransparency = 0.6
+            h.Parent = char
+            return h
+        end)
+        if not suc then
+            for _, part in ipairs(char:GetChildren()) do
+                if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+                    if not OriginalColors[part] then
+                        OriginalColors[part] = {Color = part.Color, Material = part.Material, Transparency = part.Transparency}
+                    end
+                    part.Color = Color3.fromRGB(255,0,0)
+                    part.Material = Enum.Material.Neon
+                    part.Transparency = 0.2
+                end
+            end
+        end
+    end
+end
+
+local function restoreCharacterColor(char)
+    if char:FindFirstChild("ESP_Highlight") then
+        char.ESP_Highlight:Destroy()
+    end
+    for _, part in ipairs(char:GetChildren()) do
+        if part:IsA("BasePart") and OriginalColors[part] then
+            part.Color = OriginalColors[part].Color
+            part.Material = OriginalColors[part].Material
+            part.Transparency = OriginalColors[part].Transparency
+            OriginalColors[part] = nil
+        end
+    end
+end
+
+local function ClearESP()
+    for _, v in pairs(ESPS) do
+        if v.NameLabel then v.NameLabel:Remove() end
+        if v.Box then v.Box:Remove() end
+        if v.HealthBar then v.HealthBar:Remove() end
+        if v.HealthBackground then v.HealthBackground:Remove() end
+        if v.HealthTop then v.HealthTop:Remove() end
+        if v.HealthBottom then v.HealthBottom:Remove() end
+        if v.Character then
+            restoreCharacterColor(v.Character)
+        end
+    end
+    ESPS = {}
+end
+
+local function DrawESP()
+    ClearESP()
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") and player.Character:FindFirstChild("Humanoid") then
+            local hrp = player.Character.HumanoidRootPart
+            local humanoid = player.Character.Humanoid
+            local character = player.Character
+
+            local box = Drawing.new("Square")
+            box.Visible = false
+            box.Color = ESP_COLOR
+            box.Thickness = 2
+            box.Transparency = 1
+            box.Filled = false
+
+            local nameLabel = Drawing.new("Text")
+            nameLabel.Visible = false
+            nameLabel.Color = ESP_COLOR
+            nameLabel.Size = 18
+            nameLabel.Center = true
+            nameLabel.Outline = true
+            nameLabel.Font = 2
+
+            local healthBackground = Drawing.new("Square")
+            healthBackground.Visible = false
+            healthBackground.Color = Color3.new(0.2, 0.2, 0.2)
+            healthBackground.Filled = true
+            healthBackground.Thickness = 1
+
+            local healthBar = Drawing.new("Square")
+            healthBar.Visible = false
+            healthBar.Color = Color3.new(0, 1, 0)
+            healthBar.Filled = true
+            healthBar.Thickness = 1
+
+            local healthTop = Drawing.new("Circle")
+            healthTop.Visible = false
+            healthTop.Color = Color3.new(0, 1, 0)
+            healthTop.Filled = true
+            healthTop.NumSides = 24
+            healthTop.Radius = 3
+
+            local healthBottom = Drawing.new("Circle")
+            healthBottom.Visible = false
+            healthBottom.Color = Color3.new(0, 1, 0)
+            healthBottom.Filled = true
+            healthBottom.NumSides = 24
+            healthBottom.Radius = 3
+
+            ESPS[player] = {
+                Box = box,
+                NameLabel = nameLabel,
+                HealthBar = healthBar,
+                HealthBackground = healthBackground,
+                HealthTop = healthTop,
+                HealthBottom = healthBottom,
+                Humanoid = humanoid,
+                HRP = hrp,
+                Character = character,
+            }
+
+            setCharacterRed(character)
+        end
+    end
+end
+
+local function ToggleESP()
+    ESP_ENABLED = not ESP_ENABLED
+    if ESP_ENABLED then
+        DrawESP()
+    else
+        ClearESP()
+    end
+end
+
+RunService.RenderStepped:Connect(function()
+    if not ESP_ENABLED then
+        ClearESP()
+        return
+    end
+
+    for player, esp in pairs(ESPS) do
+        local hrp = esp.HRP
+        local humanoid = esp.Humanoid
+        if hrp.Parent and humanoid.Parent and humanoid.Health > 0 then
+            local pos, onScreen = Camera:WorldToViewportPoint(hrp.Position)
+            if onScreen then
+                local scale = (Camera.CFrame.Position - hrp.Position).Magnitude
+                local boxSize = math.clamp(2000/scale, 40, 200)
+                local boxW, boxH = boxSize, boxSize * 1.6
+
+                esp.Box.Size = Vector2.new(boxW, boxH)
+                esp.Box.Position = Vector2.new(pos.X - boxW/2, pos.Y - boxH/2)
+                esp.Box.Visible = true
+
+                esp.NameLabel.Text = player.Name
+                esp.NameLabel.Position = Vector2.new(pos.X, pos.Y - boxH/2 - 16)
+                esp.NameLabel.Visible = true
+
+                local healthPercent = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
+                local barW, barH = 6, boxH * 0.7
+                local barX, barY = pos.X + boxW/2 + 6, pos.Y - boxH/2 + (boxH - barH)/2
+
+                esp.HealthBackground.Size = Vector2.new(barW, barH)
+                esp.HealthBackground.Position = Vector2.new(barX, barY)
+                esp.HealthBackground.Visible = true
+
+                esp.HealthBar.Size = Vector2.new(barW, barH * healthPercent)
+                esp.HealthBar.Position = Vector2.new(barX, barY + barH * (1 - healthPercent))
+                local barColor = Color3.fromRGB(255 * (1 - healthPercent), 255 * healthPercent, 0)
+                esp.HealthBar.Color = barColor
+                esp.HealthBar.Visible = true
+
+                esp.HealthTop.Position = Vector2.new(barX + barW/2, barY + barH * (1 - healthPercent))
+                esp.HealthTop.Radius = barW/2
+                esp.HealthTop.Color = barColor
+                esp.HealthTop.Visible = healthPercent > 0
+
+                esp.HealthBottom.Position = Vector2.new(barX + barW/2, barY + barH)
+                esp.HealthBottom.Radius = barW/2
+                esp.HealthBottom.Color = barColor
+                esp.HealthBottom.Visible = healthPercent > 0 and healthPercent < 1
+
+            else
+                esp.Box.Visible = false
+                esp.NameLabel.Visible = false
+                esp.HealthBar.Visible = false
+                esp.HealthBackground.Visible = false
+                esp.HealthTop.Visible = false
+                esp.HealthBottom.Visible = false
+            end
+        else
+            esp.Box.Visible = false
+            esp.NameLabel.Visible = false
+            esp.HealthBar.Visible = false
+            esp.HealthBackground.Visible = false
+            esp.HealthTop.Visible = false
+            esp.HealthBottom.Visible = false
+        end
+    end
+end)
+
+Players.PlayerAdded:Connect(DrawESP)
+Players.PlayerRemoving:Connect(DrawESP)
+
+RunService.RenderStepped:Connect(function()
+    if ESP_ENABLED then
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and not ESPS[player] then
+                DrawESP()
+                break
+            end
+        end
+    end
+end)
+
+-- Atalho: Tecla G
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    if input.KeyCode == Enum.KeyCode.G then
+        ToggleESP()
+    end
+end)
+
+-- Clique no botão da bandeira para ativar/desativar
+espButton.MouseButton1Click:Connect(function()
+    ToggleESP()
+end)
